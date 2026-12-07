@@ -5,26 +5,16 @@ class KeyboardViewController: UIInputViewController {
     
     @IBOutlet var nextKeyboardButton: UIButton!
     
-    // Custom Menu Button
     private var menuButton: UIButton!
-    
-    // Settings
     var isAutoAlphaEnabled = false
     var isAutoNumberEnabled = false
     var charLimit: Int = 1
-    
     private var currentInputBuffer: String = ""
     
     override func viewDidLoad() {
         super.viewDidLoad()
-        
-        // Setup Next Button (Required)
         self.nextKeyboardButton.addTarget(self, action: #selector(actionNextKeyboard), for: .touchUpInside)
-        
-        // Create the 3-Dot Menu Button
         createMenuButton()
-        
-        // Load Settings
         loadSettings()
     }
     
@@ -35,7 +25,6 @@ class KeyboardViewController: UIInputViewController {
         menuButton.backgroundColor = UIColor(white: 0.9, alpha: 1.0)
         menuButton.layer.cornerRadius = 20
         menuButton.frame = CGRect(x: self.view.bounds.width - 50, y: 10, width: 40, height: 40)
-        
         menuButton.addTarget(self, action: #selector(menuButtonTapped), for: .touchUpInside)
         self.view.addSubview(menuButton)
     }
@@ -43,7 +32,6 @@ class KeyboardViewController: UIInputViewController {
     @objc private func menuButtonTapped() {
         let alert = UIAlertController(title: "Settings", message: "Configure Auto Modes", preferredStyle: .alert)
         
-        // Option 1: Auto Alpha
         alert.addAction(UIAlertAction(title: "Auto Alpha (ON/OFF)", style: .default, handler: { _ in
             self.isAutoAlphaEnabled.toggle()
             if self.isAutoAlphaEnabled { self.isAutoNumberEnabled = false }
@@ -51,7 +39,6 @@ class KeyboardViewController: UIInputViewController {
             self.updateButtonAppearance()
         }))
         
-        // Option 2: Auto Number
         alert.addAction(UIAlertAction(title: "Auto Number (ON/OFF)", style: .default, handler: { _ in
             self.isAutoNumberEnabled.toggle()
             if self.isAutoNumberEnabled { self.isAutoAlphaEnabled = false }
@@ -59,7 +46,6 @@ class KeyboardViewController: UIInputViewController {
             self.updateButtonAppearance()
         }))
         
-        // Option 3: Limit
         alert.addAction(UIAlertAction(title: "Set Char Limit", style: .default, handler: { _ in
             let limitAlert = UIAlertController(title: "Limit", message: "Enter number (e.g., 1 for instant)", preferredStyle: .alert)
             limitAlert.addTextField { (tf) in
@@ -100,13 +86,10 @@ class KeyboardViewController: UIInputViewController {
             if currentInputBuffer.count >= charLimit {
                 self.textDocumentProxy.insertText(currentInputBuffer)
                 currentInputBuffer = ""
-                
-                // Add space after sending in Alpha mode for better UX
                 if isAutoAlphaEnabled {
                     self.textDocumentProxy.insertText(" ")
                 }
             } else if charLimit == 1 {
-                // If limit is 1, send immediately
                 self.textDocumentProxy.insertText(text)
                 currentInputBuffer = ""
             }
