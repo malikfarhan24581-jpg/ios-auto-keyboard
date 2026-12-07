@@ -3,29 +3,22 @@ name: Build iOS Keyboard IPA
 on:
   push:
     branches: [ main ]
-  pull_request:
-    branches: [ main ]
+  workflow_dispatch: # Allows you to click "Run Workflow" manually
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: macos-13 # Using Intel-based runner (more stable/available than Apple Silicon)
     
     steps:
     - name: Checkout Code
-      uses: actions/checkout@v3
+      uses: actions/checkout@v4
 
-    - name: Create Xcode Project & Target
+    - name: Create Project Structure
       run: |
-        # 1. Create a new Single View App project
-        xcrun xcodebuild -project "AutoKeyboard.xcodeproj" -scheme "AutoKeyboard" -configuration Release -sdk iphoneos clean build CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO OBJROOT=build/ SYMROOT=build/ || true
-        
-        # Actually, the easiest way for a single file keyboard is to use a pre-made template structure.
-        # We will create a minimal project structure manually.
-        
-        mkdir -p AutoKeyboard
+        mkdir AutoKeyboard
         cd AutoKeyboard
         
-        # Create the main app target files
+        # 1. Main App Info.plist
         cat > Info.plist << 'EOF'
         <?xml version="1.0" encoding="UTF-8"?>
         <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -42,27 +35,21 @@ jobs:
             <key>CFBundleName</key>
             <string>$(PRODUCT_NAME)</string>
             <key>CFBundlePackageType</key>
-            <string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
+            <string>APPL</string>
             <key>CFBundleShortVersionString</key>
             <string>1.0</string>
             <key>CFBundleVersion</key>
             <string>1</string>
-            <key>UIApplicationSceneManifest</key>
-            <dict>
-                <key>UIApplicationSupportsMultipleScenes</key>
-                <false/>
-            </dict>
         </dict>
         </plist>
         EOF
 
-        # Create the Keyboard Extension target files
+        # 2. Keyboard Extension Info.plist
         mkdir -p MyKeyboard
-        
         cat > MyKeyboard/Info.plist << 'EOF'
         <?xml version="1.0" encoding="UTF-8"?>
         <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-        <plist version="0.9">
+        <plist version="1.0">
         <dict>
             <key>CFBundleDevelopmentRegion</key>
             <string>$(DEVELOPMENT_LANGUAGE)</string>
@@ -84,56 +71,81 @@ jobs:
             <dict>
                 <key>NSExtensionAttributes</key>
                 <dict>
-                    <key>IsASCIICapable</key>
-                    <false/>
-                    <key>PrefersRightToLeft</key>
-                    <false/>
-                    <key>PrimaryLanguage</key>
-                    <string>$(DEVELOPMENT_LANGUAGE)</string>
                     <key>RequiresFullAccess</key>
                     <true/>
                 </dict>
                 <key>NSExtensionPointIdentifier</key>
                 <string>com.apple.keyboard-service</string>
                 <key>NSExtensionPrincipalClass</key>
-                <string>$(PRODUCT_MODULE_NAME).KeyboardViewController</string>
+                <string>KeyboardViewController</string>
             </dict>
         </dict>
         </plist>
         EOF
 
-    - name: Build IPA
+    - name: Install XcodeGen
+      run: brew install xcodegen
+
+    - name: Generate Project
       run: |
         cd AutoKeyboard
-        
-        # Create a simple Xcodeproj using xcodegen or manual plist is hard. 
-        # Let's use the 'xcodeproj' gem via Ruby which is pre-installed on GitHub runners.
-        
-        gem install xcodeproj --no-doc
-        
-        # Generate Project
+        cat > Project.yml << 'EOF'
+        name: AutoKeyboard
+        targets:
+          AutoKeyboard:
+            type: application
+            platform: iOS
+            sources: [ . ]
+            settings:
+              base:
+                PRODUCT_BUNDLE_IDENTIFIER: com.github.user.autokeyboard
+          MyKeyboard:
+            type: extension
+            platform: iOS
+            sources: [ MyKeyboard ]
+            settings:
+              base:
+                PRODUCT_BUNDLE_IDENTIFIER: com.github.user.autokeyboard.MyKeyboard
+        EOF
         xcodegen generate
-        
-        # Build
+
+    - name: Build Archive
+      run: |
+        cd AutoKeyboard
         xcodebuild archive \
           -project AutoKeyboard.xcodeproj \
           -scheme AutoKeyboard \
           -destination "generic/platform=iOS" \
           -archivePath build/AutoKeyboard.xcarchive \
-          SKIP_INSTALL=NO \
-          BUILD_LIBRARY_FOR_DISTRIBUTION=YES \
           CODE_SIGN_IDENTITY="" \
           CODE_SIGNING_REQUIRED=NO \
           ONLY_ACTIVE_ARCH=YES
+
+    - name: Export IPA
+      run: |
+        cd AutoKeyboard
+        cat > exportOptions.plist << 'EOF'
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0">
+        <dict>
+            <key>method</key>
+            <string>development</string>
+            <key>uploadBitcode</key>
+            <false/>
+            <key>uploadSymbols</key>
+            <true/>
+        </dict>
+        </plist>
+        EOF
         
-        # Export IPA
         xcodebuild -exportArchive \
           -archivePath build/AutoKeyboard.xcarchive \
           -exportPath build \
-          -exportOptionsPlist export.plist
+          -exportOptionsPlist exportOptions.plist
 
     - name: Upload IPA
-      uses: actions/upload-artifact@v3
+      uses: actions/upload-artifact@v4
       with:
-        name: AutoKeyboard-IPA
+        name: AutoKeyboard.ipa
         path: AutoKeyboard/build/AutoKeyboard.ipa
