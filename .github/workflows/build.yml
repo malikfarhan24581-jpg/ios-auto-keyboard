@@ -1,0 +1,139 @@
+name: Build iOS Keyboard IPA
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: macos-latest
+    
+    steps:
+    - name: Checkout Code
+      uses: actions/checkout@v3
+
+    - name: Create Xcode Project & Target
+      run: |
+        # 1. Create a new Single View App project
+        xcrun xcodebuild -project "AutoKeyboard.xcodeproj" -scheme "AutoKeyboard" -configuration Release -sdk iphoneos clean build CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO OBJROOT=build/ SYMROOT=build/ || true
+        
+        # Actually, the easiest way for a single file keyboard is to use a pre-made template structure.
+        # We will create a minimal project structure manually.
+        
+        mkdir -p AutoKeyboard
+        cd AutoKeyboard
+        
+        # Create the main app target files
+        cat > Info.plist << 'EOF'
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0">
+        <dict>
+            <key>CFBundleDevelopmentRegion</key>
+            <string>$(DEVELOPMENT_LANGUAGE)</string>
+            <key>CFBundleExecutable</key>
+            <string>$(EXECUTABLE_NAME)</string>
+            <key>CFBundleIdentifier</key>
+            <string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+            <key>CFBundleInfoDictionaryVersion</key>
+            <string>6.0</string>
+            <key>CFBundleName</key>
+            <string>$(PRODUCT_NAME)</string>
+            <key>CFBundlePackageType</key>
+            <string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
+            <key>CFBundleShortVersionString</key>
+            <string>1.0</string>
+            <key>CFBundleVersion</key>
+            <string>1</string>
+            <key>UIApplicationSceneManifest</key>
+            <dict>
+                <key>UIApplicationSupportsMultipleScenes</key>
+                <false/>
+            </dict>
+        </dict>
+        </plist>
+        EOF
+
+        # Create the Keyboard Extension target files
+        mkdir -p MyKeyboard
+        
+        cat > MyKeyboard/Info.plist << 'EOF'
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="0.9">
+        <dict>
+            <key>CFBundleDevelopmentRegion</key>
+            <string>$(DEVELOPMENT_LANGUAGE)</string>
+            <key>CFBundleExecutable</key>
+            <string>$(EXECUTABLE_NAME)</string>
+            <key>CFBundleIdentifier</key>
+            <string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+            <key>CFBundleInfoDictionaryVersion</key>
+            <string>6.0</string>
+            <key>CFBundleName</key>
+            <string>$(PRODUCT_NAME)</string>
+            <key>CFBundlePackageType</key>
+            <string>XPC!</key>
+            <key>CFBundleShortVersionString</key>
+            <string>1.0</string>
+            <key>CFBundleVersion</key>
+            <string>1</string>
+            <key>NSExtension</key>
+            <dict>
+                <key>NSExtensionAttributes</key>
+                <dict>
+                    <key>IsASCIICapable</key>
+                    <false/>
+                    <key>PrefersRightToLeft</key>
+                    <false/>
+                    <key>PrimaryLanguage</key>
+                    <string>$(DEVELOPMENT_LANGUAGE)</string>
+                    <key>RequiresFullAccess</key>
+                    <true/>
+                </dict>
+                <key>NSExtensionPointIdentifier</key>
+                <string>com.apple.keyboard-service</string>
+                <key>NSExtensionPrincipalClass</key>
+                <string>$(PRODUCT_MODULE_NAME).KeyboardViewController</string>
+            </dict>
+        </dict>
+        </plist>
+        EOF
+
+    - name: Build IPA
+      run: |
+        cd AutoKeyboard
+        
+        # Create a simple Xcodeproj using xcodegen or manual plist is hard. 
+        # Let's use the 'xcodeproj' gem via Ruby which is pre-installed on GitHub runners.
+        
+        gem install xcodeproj --no-doc
+        
+        # Generate Project
+        xcodegen generate
+        
+        # Build
+        xcodebuild archive \
+          -project AutoKeyboard.xcodeproj \
+          -scheme AutoKeyboard \
+          -destination "generic/platform=iOS" \
+          -archivePath build/AutoKeyboard.xcarchive \
+          SKIP_INSTALL=NO \
+          BUILD_LIBRARY_FOR_DISTRIBUTION=YES \
+          CODE_SIGN_IDENTITY="" \
+          CODE_SIGNING_REQUIRED=NO \
+          ONLY_ACTIVE_ARCH=YES
+        
+        # Export IPA
+        xcodebuild -exportArchive \
+          -archivePath build/AutoKeyboard.xcarchive \
+          -exportPath build \
+          -exportOptionsPlist export.plist
+
+    - name: Upload IPA
+      uses: actions/upload-artifact@v3
+      with:
+        name: AutoKeyboard-IPA
+        path: AutoKeyboard/build/AutoKeyboard.ipa
